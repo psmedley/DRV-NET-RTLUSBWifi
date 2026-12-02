@@ -25,7 +25,11 @@ This page is for people who want to read, debug or extend the driver. For instal
                       USBD.SYS -> host controller -> RTL8188EU dongle
 ```
 
-The driver is one 16-bit OS/2 physical device driver (PDD, character device `WRND32$`). It plays two roles:
+The drivers are mixed 16/32-bit OS/2 LX physical device drivers (`PHYSDEVICE`, modeled on `iwlwifi` `exp/mixed-16-32`,
+`uniaud32`, and OS/2 MultiMac). Each keeps a tiny 16-bit resident shim (`DATA16` ~4 KB, `CODE16` ~1.3 KB) for the OS/2
+device headers (`RTLHLP$` -> `WRND32$`), Ring-3 `INIT` bounce, `USBD.SYS` IDC, serialized context hook, and NDIS 2.0.1
+tables/thunks, while all driver logic, WLAN station code, and chip HAL run in permanently `KernVMLock`'d flat 32-bit
+`CODE32` / `DGROUP` segments. Each driver plays two roles:
 
 * **GenMAC-compatible device.** `genmac.dim` (the Wireless LAN Monitor) and `wpa_supplicant` talk to it with
   `DosDevIOCtl` category `0x99`, function `0x40` (GET OID) / `0x41` (SET OID). The driver implements the NDIS OIDs
@@ -35,38 +39,38 @@ The driver is one 16-bit OS/2 physical device driver (PDD, character device `WRN
 
 ## 2. Source map
 
+Shared mixed 16/32-bit OS/2 LX framework (`common/os2/`):
+
 | File | Role |
 |---|---|
-| `rt_hdr.asm`, `rt_end.asm` | Device-driver header, segment layout and strategy entry (name `WRND32$`, IDC entry, capability bits); the resident-end markers (linked last) |
-| `rt_lib.asm` | Runtime and DevHelp services (ProcBlock/ProcRun, VerifyAccess, GDT selectors, AttachDD, Save_Message, IDC call, memory and atomic helpers, COM1 byte output) |
-| `rt_os2dd.h` | OS/2 driver types: request packets, status codes, DevHelp wrapper prototypes |
-| `rt_strat.c` | Strategy routine (Init, InitComplete, Open, Read, Write, GenIOCTL, Shutdown), boot messages and switches (`/V /Q /W /AA`) |
-| `rt_usb.c/.h` | USB structures and USBD client: registration, attach/detach (IDC), synchronous control transfers, asynchronous bulk RX (one request always outstanding) and TX (4 slots) |
-| `rtw_reg.c` | Register primitives (vendor control requests), eFuse reader (MAC address), `hw_init`, `probe` with warm-chip retry |
-| `rtl_init.c` | Power-on sequence, queue/page setup, card-disable (power-down) |
-| `fwdl.c`, `fwimg.c` | Firmware download to the on-chip 8051 and the firmware image |
-| `rtl_mac.c`, `rtl_bb.c`, `rtl_rf.c`, `rtl_iqk.c` | MAC/baseband/RF register tables and IQ calibration |
-| `rtl_rx.c` | The 802.11 station logic (largest file), see section 4 |
-| `rtl_nic.c` | GenMAC OID layer and the NDIS-OID answers, shutdown/detach hooks |
-| `rt_ndis.c/.h`, `rt_ndisx.asm` | NDIS MAC tables, bind, TransmitChain/ReceiveChain, indication on/off, interface number detection; the assembler stubs load DS and adapt the Pascal calling convention |
-| `rtl_dhcp.c` | DHCP client; returns the lease as text when `\DEV\WRND32$` is read |
-| `rtl_dbg.c` | Debug command interpreter (text written to `\DEV\WRND32$`) |
+| `segments.inc`, `end16.asm` | 4-object LX `PHYSDEVICE` segment ordering (`DATA16`, `CODE16`, `CGROUP`, `DGROUP`) and resident/lock end markers (`end16.obj` linked last) |
+| `startup16.asm` | Chained PDD headers (`RTLHLP$` -> `WRND32$` with USB IDC entry), Ring-3 INIT helper bounce, strategy/USB-IDC/context-hook 16-bit stubs, `usb16_tramp_idc`, and `DevHlp` 32->16 trampoline (`startup16.obj` linked first) |
+| `ndis16.asm` | NDIS 2.0.1 tables in `DATA16`, Ring-3 `PROTMAN$` registration, 16->32 NDIS entry stubs, and 32->16 upward protocol call trampolines |
+| `rt32.asm` | SMP-safe `THUNK_TO_32`/`THUNK_TO_16` macros, 16<->32 entry/upcall thunks, `DevHlp` wrappers, interrupt-safe `copy_from_sel16`/`copy_to_sel16`, memory/atomic/SMP/COM1 primitives |
+| `kee.h`, `os2dd.h`, `ndis.h`, `usb16.h` | Self-contained KEE32 imports, flat 32-bit types with explicit `FARPTR16` wire pointers, OS/2 request packets, NDIS 2.0.1 and USBD IDC structures |
+| `mem.c` | GDT selector reservation (6 selectors total), contiguous low-memory USB DMA block (`KernVMAlloc` + `LinToGDTSelector`), and `phys_ioremap`/`phys_iounmap` |
 
-## 3. Constraints of the 16-bit driver model (worth knowing before editing)
+Per-driver sources (`rtl8188eu/src/` and `rtl8821au/src/`):
 
-* Built with Open Watcom `wcc -2 -ms -zu -zl -zp1 -j` (80286 code, no default libraries): **no C runtime**. Use `-2`, not
-  a 386 target: 32-bit register halves must not be touched by 16-bit driver code called from 32-bit modules. No 32-bit shifts, multiplications or divisions (the
-  compiler would call library helpers that do not exist). 32-bit values are split through unions of two
-  `USHORT`/four `UCHAR`; 32-bit add, subtract and compare are fine.
-* **SS != DS.** Stack data cannot be passed as a near pointer to USBD or DevHelp. Buffers handed to USBD, and
-  variables whose address is passed on, are `static`.
-* The compiler mis-dispatches some 32-bit `switch` statements (private OIDs are tested by halves) and can hit an
-  internal error on `array[i].member` in places (a table of pointers is used for the TX slots).
-* The whole driver stays resident; USBD keeps a pointer to the IDC entry. The resident-end markers live in the
-  last-linked object (`rtw_reg.obj`).
-* Completion handlers run at task time in USBD's context and **must not block**. Blocking work (register access)
-  runs from the request path, under `nic_lock`.
-* No timers or threads: periodic work (LED) is stepped from the GenMAC request path.
+| File | Role |
+|---|---|
+| `os2/strat.c` | 32-bit Ring-0 `rt_init32`/`rt_init32_done` (`KernVMLock`, `AttachDD` `USBD$`, boot switches `/V /Q /W /AA`), `rt_strategy32`, KEE millisecond clock (`_KernSISData`) |
+| `os2/usb.c`, `os2/rt_usb.h` | 32-bit USBD client over 16-bit IDC (`rt_idc_call` / `rt_idc32`), contiguous DMA buffers, sync control/bulk (`KernBlock`/`KernWakeup`), async bulk RX/TX |
+| `os2/ndis.c` | 32-bit NDIS 2.0.1 MAC front-end over `DATA16:ndis16_base`, 128-buffer low-memory `KernVMAlloc` RX pool, serialized 16-bit context hook delivery, `PROTOCOL.INI` parser |
+| `os2/genmac.c` | GenMAC OID layer (`KernSelToFlat` + `KernCopyIn`/`KernCopyOut` with bounce buffer), shutdown/detach hooks |
+| `os2/dhcp.c` | In-driver DHCP client (`phys_ioremap` into caller buffer on `CMD_READ`) |
+| `os2/dbg.c` | Debug command interpreter (`phys_ioremap` from caller buffer on `CMD_WRITE`) |
+| `wlan/rtl_rx.c` | 802.11 station logic (scan, auth/assoc, EAPOL queue, keys, data TX/RX, rate selection, LED; flat 32-bit Block Ack reorder buffer on RTL8821AU) |
+| `rtl/*` | Chip-specific register access, eFuse, power/init, firmware download, MAC/BB/RF tables, and IQ calibration |
+
+## 3. Constraints of the mixed 16/32-bit driver model (worth knowing before editing)
+
+* Built with Open Watcom 2.0 `wcc386 -bt=os2v2 -5r -mf -zp1 -zl -wx -j -nt=CODE32` and `wasm -5p -bt=os2`: **no Ring-3 C runtime** (`option nodefaultlibs`), **no NASM**, **no IBM DDK**. Native 32-bit arithmetic (shifts, multiplies, divides) is available everywhere in `CODE32`, and `DGROUP` is no longer bounded by 64 KB.
+* **Explicit `FARPTR16` boundary.** Internal pointers are flat 0:32 (`#define FAR` is empty). All 16:16 pointers crossing into OS/2 request packets, `USBD.SYS` IDC blocks, and NDIS 2.0.1 tables are typed as `FARPTR16` (`ULONG`) and accessed via `copy_from_sel16`/`copy_to_sel16`, `rt_virt16_to_lin()`, or `KernSelToFlat()` + `KernCopyIn`/`KernCopyOut`.
+* **SMP-safe stack thunking.** `THUNK_TO_32` and `THUNK_TO_16` in `common/os2/rt32.asm` keep all saved state on the stack (no shared globals) and preserve `EAX`, `ECX`, `EDX`, and `EFLAGS` across `KernThunkStackTo32`/`KernThunkStackTo16`.
+* **Resident segments & locking.** `startup16.obj` must be linked first and `end16.obj` last. `CODE32` and `DGROUP` are permanently locked into physical RAM at Ring-0 INIT via `KernVMLock`.
+* **Completion handlers** (`rt_idc32`) run in USBD's context and **must not block**. Blocking work (register access) runs from the request path under `nic_lock`, and NDIS `ReceiveChain` indications are dispatched through the serialized 16-bit DevHlp context hook.
+* **No timers or threads:** periodic work (LED, DIG, TX watchdog) is stepped from the GenMAC request path.
 
 ### USB stack rules this driver depends on (learned on real hardware)
 

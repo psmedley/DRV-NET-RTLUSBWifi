@@ -1,21 +1,15 @@
 @echo off
 rem SPDX-License-Identifier: GPL-2.0-only
-rem RTL8821AU 0.1.3 build with Open Watcom 16-bit C + NASM + wlink only. Log: build.log
-rem Run this in the directory that holds the sources (see ..\BUILD.md).
-rem usage: build                 (compile everything and link)
-rem        build file1 file2 ... (recompile only these C files, e.g. "build rt_usb", then link)
-rem Adjust the next two lines if Open Watcom / NASM are installed elsewhere.
-set WATCOM=C:\WATCOM
-set PATH=C:\WATCOM\binp;C:\usr\bin;%PATH%
+rem Build mixed 16/32-bit RTL8821AU.OS2 on OS/2 / ArcaOS with Open Watcom 2.0 (wcc386, wasm, wlink).
+rem usage: build    (run in rtl8821au\src; objects go to obj\, the driver to RTL8821AU.OS2)
+if "%WATCOM%"=="" set WATCOM=C:\WATCOM
+set PATH=%WATCOM%\binp;%PATH%
+set beginlibpath=%WATCOM%\binp\dll
 set INCLUDE=
-echo build start > build.log
-for %%f in (rt_hdr rt_lib rt_ndisx rt_end) do nasm -f obj %%f.asm -o %%f.obj >> build.log 2>&1
-if "%1"=="" goto all
-for %%f in (%1 %2 %3 %4 %5 %6 %7 %8 %9) do wcc -bt=os2 -2 -obilmr -s -ze -zl -zq -zff -zgf -ms -wx -zp1 -zu -j %%f.c >> build.log 2>&1
-goto link
-:all
-for %%f in (rt_strat rt_usb rt_ndis rtl_nic rtl_dhcp rtl_dbg rtl_rx rtw_reg rtl8821_hal rtl8821_phy rtl8821_tbl rtl8821_efuse rtl8821_tx) do wcc -bt=os2 -2 -obilmr -s -ze -zl -zq -zff -zgf -ms -wx -zp1 -zu -j %%f.c >> build.log 2>&1
-:link
-wlink @rtl88eu.lnk >> build.log 2>&1
-echo build done >> build.log
-type build.log
+if not exist obj mkdir obj
+for %%f in (startup16 ndis16 rt32 end16) do wasm -5p -bt=os2 -zq -dCHIP_8821AU -i=..\..\common\os2 -fo=obj\%%f.obj ..\..\common\os2\%%f.asm
+wcc386 -bt=os2v2 -5r -omlinear -s -wx -ze -zl -zq -zdp -zff -zgf -mf -zp1 -j -nt=CODE32 -i=..\..\common\os2 -i=os2 -i=wlan -i=rtl -fo=obj\mem.obj ..\..\common\os2\mem.c
+for %%f in (strat usb ndis genmac dhcp dbg) do wcc386 -bt=os2v2 -5r -omlinear -s -wx -ze -zl -zq -zdp -zff -zgf -mf -zp1 -j -nt=CODE32 -i=..\..\common\os2 -i=os2 -i=wlan -i=rtl -fo=obj\%%f.obj os2\%%f.c
+for %%f in (rtl_rx) do wcc386 -bt=os2v2 -5r -omlinear -s -wx -ze -zl -zq -zdp -zff -zgf -mf -zp1 -j -nt=CODE32 -i=..\..\common\os2 -i=os2 -i=wlan -i=rtl -fo=obj\%%f.obj wlan\%%f.c
+for %%f in (rtw_reg rtl8821_hal rtl8821_phy rtl8821_efuse rtl8821_tx rtl8821_tbl) do wcc386 -bt=os2v2 -5r -omlinear -s -wx -ze -zl -zq -zdp -zff -zgf -mf -zp1 -j -nt=CODE32 -i=..\..\common\os2 -i=os2 -i=wlan -i=rtl -fo=obj\%%f.obj rtl\%%f.c
+wlink @rtl8821au.lnk

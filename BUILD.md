@@ -1,44 +1,64 @@
-# Building
+# Building (Mixed 16/32-Bit LX Branch)
 
-Open-source tools only: Open Watcom C/C++ 2.0 (16-bit compiler `wcc`, linker `wlink`) and NASM 2.11 or later,
-on ArcaOS / OS/2. Nothing from the IBM Device Driver Kit is needed.
+Open Watcom C 2.0 (`wcc386`, `wasm`, `wlink`). Nothing from the IBM DDK or NASM is needed.
 
-Each driver has its own `src` folder with its own `build.cmd` and `rtl88eu.lnk`:
+Both drivers share the common mixed 16/32-bit OS/2 LX framework in [`common/os2/`](common/os2/) (modeled on
+[`iwlwifi`](https://github.com/psmedley/iwlwifi/tree/exp/mixed-16-32), `uniaud32`, and OS/2 MultiMac):
 
-* `rtl8821au\src` builds `RTL8821AU.OS2`
-* `rtl8188eu\src` builds `RTL88EU.OS2` (use `build_vm.cmd` to compile every file in one go; `build.cmd file ...`
-  recompiles only the named files and then links)
+* `rtl8188eu/src` builds `RTL88EU.OS2`
+* `rtl8821au/src` builds `RTL8821AU.OS2`
 
-## With wmake (contributed by Andy Willis)
+## Linux (cross build)
 
-In `rtl8188eu\src` run `wmake -f rtl88eu.mak`, in `rtl8821au\src` run `wmake -f rtl8821au.mak` (`wmake -a -f ...` rebuilds
-everything, `wmake -f ... clean` removes the objects). Open Watcom and NASM must be on the `PATH`; the makefiles set `WATCOM`
-and `INCLUDE` themselves. They use the same flags and link file as `build.cmd` and give the same binary.
+```sh
+export WATCOM=/path/to/open-watcom-2
+export PATH=$WATCOM/binl64:$WATCOM/binl:$PATH
+export INCLUDE=
+make
+```
 
-## Steps with the batch files
+Or build an individual driver with `make -C rtl8188eu/src` or `make -C rtl8821au/src`. `make clean` removes `obj/`,
+the `.OS2` binaries, and `.map` files from both `src/` directories.
 
-1. Put `C:\WATCOM\binp` (Open Watcom OS/2 host tools) and NASM on the `PATH`, set `WATCOM=C:\WATCOM`, and leave
-   `INCLUDE` empty (the drivers include none of the Open Watcom headers).
-2. In the `src` folder run the build script. It assembles `rt_hdr.asm`, `rt_lib.asm`, `rt_ndisx.asm` and `rt_end.asm`
-   with `nasm -f obj`, compiles the C files with
+## OS/2 / ArcaOS
 
-   ```
-   wcc -bt=os2 -2 -obilmr -s -ze -zl -zq -zff -zgf -ms -wx -zp1 -zu -j file.c
-   ```
+Put Open Watcom 2.0 `binp` on the `PATH`, set `WATCOM`, and leave `INCLUDE` empty:
 
-   and links with `wlink @rtl88eu.lnk` (`format os2 dll`, code segments marked IOPL, `nodefaultlibs`).
-3. Flags that matter: `-2` (286 code; `-6` lets the compiler use 32-bit registers in 16-bit code), `-ms` small model,
-   `-zu` (SS is not DS in a driver), `-zl` (no default libraries), `-zp1` (packed structures), `-j` (plain `char` is
-   signed), `-s` (no stack checks).
+* With batch files: run `build.cmd` inside `rtl8188eu\src` or `rtl8821au\src`.
+* With `wmake`: run `wmake -f rtl88eu.mak` in `rtl8188eu\src` or `wmake -f rtl8821au.mak` in `rtl8821au\src`.
 
-## Constraints
+## Flags and LX layout
 
-* The data group (header, data, constants, BSS) must stay below 64 KB; both builds are close to the limit. Reduce
-  buffers before adding statics.
-* `rt_hdr.asm` must be linked first (device header at offset 0, segment order) and `rt_end.asm` last (resident-end
-  markers for the INIT packet).
-* No 32-bit multiply, divide or variable shift (there is no runtime library): the link fails with an undefined symbol
-  if one is introduced.
-* The SMP helpers use 486/Pentium instructions (`CMPXCHG`, `CPUID`, `PAUSE`).
-* `DBG_ADMIN` in `rt_usb.h`: 0 for releases (the debug channel is read-only), 1 for development (the debug channel can
-  write chip registers and force a re-initialisation).
+```
+wcc386 -bt=os2v2 -5r -omlinear -s -wx -ze -zl -zq -zdp -zff -zgf -mf -zp1 -j -nt=CODE32 -i=../../common/os2 -i=os2 -i=wlan -i=rtl
+wasm   -5p -bt=os2 -zq -i=../../common/os2          (plus -dCHIP_8821AU for RTL8821AU)
+```
+
+* **Mixed 16/32-bit LX layout (`common/os2/segments.inc`, `*.lnk`):**
+  * Object 1 (`DATA16`, `use16`, `SHARED`, `16:16_ALIAS`): chained PDD headers (`RTLHLP$` -> `WRND32$` with USB IDC
+    entry), INIT shared block (`init16_base`), 16-bit USBD IDC request pool (`usb16_base`, 808 bytes), and NDIS 2.0.1
+    tables (`gCCT`, `gSCT`, `gSST`, `gUDT`, `gMCAL`, `g_rcb[128]`). Total ~4 KB.
+  * Object 2 (`CODE16`, `use16`, `16:16_ALIAS`): Ring-3 INIT helper bounce, strategy/USB-IDC/context-hook/NDIS 16-bit
+    stubs, and 32->16 trampolines for `DevHlp`, `USBD.SYS` IDC, and NDIS protocol upcalls (~1.3 KB).
+  * Object 3 (`CGROUP` / `CODE32`, `use32`, `BIG`): all 32-bit driver code, permanently locked at Ring-0 INIT via
+    `KernVMLock`.
+  * Object 4 (`DGROUP` / `DATA32` + `_BSS`, `use32`, `SHARED`, `BIG`): all 32-bit driver data/BSS (no 64 KB DGROUP
+    ceiling), permanently locked via `KernVMLock`.
+* **Linker options (`rtl88eu.lnk`, `rtl8821au.lnk`):** `system os2v2 physdevice` with `option int,tog` so
+  `NO_INT_FIXUPS` is cleared in the LX header, and `option nodefaultlibs` (no Ring-3 C runtime linked). All `DOSCALLS`
+  and `KEE` ordinals are imported directly in the `.lnk` files.
+* **Pointer and DMA safety:**
+  * Internal pointers are flat 0:32 (`#define FAR` is empty). All 16:16 pointers inside OS/2 request packets, USBD IDC
+    blocks, and NDIS 2.0.1 wire structures are typed explicitly as `FARPTR16` (`ULONG`) and accessed via
+    `copy_from_sel16`/`copy_to_sel16`, `rt_virt16_to_lin()` (`DevHlp_VirtToLin`, `5Bh`), or `KernSelToFlat()` +
+    `KernCopyIn`/`KernCopyOut` for Ring-3 LDT user buffers.
+  * USB DMA buffers (`RT_SETUP`, sync bounce buffer, bulk-IN RX buffer, and bulk-OUT TX slots) live in one physically
+    contiguous low-memory fixed `KernVMAlloc` block mapped simultaneously as flat 0:32 (`g_usb_buf_va`) and a permanent
+    16:16 GDT selector (`g_usb_buf_sel`) for 16-bit `USBD.SYS` / HCDs.
+  * NDIS `ReceiveChain` buffers (`RXP_N = 128`) live in 4 low-memory fixed `KernVMAlloc` blocks mapped to GDT selectors
+    `g_ndis_rx_sel[0..3]` for 16-bit `TCPIP`/`SOCKETS.SYS` SMP safety.
+* **`startup16.obj` must be linked first** (`help_header` at `DATA16:0000`), **`end16.obj` last** (resident/lock end
+  markers).
+* **Structure packing:** All OS/2, USBD IDC, and NDIS wire structures are packed (`-zp1`) and verified at compile time
+  (`USB_SIZE_IS` in `os2/usb.c`, `NDIS_SIZE_IS` in `os2/ndis.c`, and `INIT16_SHARED` size check in `os2/strat.c`).
+* **`DBG_ADMIN` in `os2/rt_usb.h`:** 0 for releases (the debug channel is read-only), 1 for development.

@@ -1,4 +1,5 @@
 # build products inside src/ (the shipped binaries live in bin/)
+**/src/obj/
 **/src/*.obj
 **/src/*.OBJ
 **/src/*.map

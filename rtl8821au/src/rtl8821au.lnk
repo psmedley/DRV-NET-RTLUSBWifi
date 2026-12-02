@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# wlink directives for RTL8821AU.OS2 (mixed 16/32-bit OS/2 LX Physical Device Driver).
+# Modeled on iwlwifi (exp/mixed-16-32), uniaud32, and MultiMac:
+#   Object 1: DATA16 (device headers RTLHLP$ -> WRND32$ at offset 0, NDIS 2.0.1 tables, USB16 pool)
+#   Object 2: CODE16 (16-bit stubs, Ring-3 INIT helper, USB IDC & NDIS thunks, DevHlp trampoline)
+#   Object 3: CGROUP (32-bit flat code, KernVMLock'd)
+#   Object 4: DGROUP (32-bit flat data/BSS, KernVMLock'd)
+# startup16.obj MUST be first, end16.obj MUST be last.
+system os2v2 physdevice
+name RTL8821AU.OS2
+option quiet,map=RTL8821AU.map,verbose,caseexact,int,tog,dosseg,eliminate,nodefaultlibs,alignment=16
+option modname='RTL8821AU'
+option description '@#RTL8821AU-OS2:0.1.5a1#@##1## 02 Dec 2026 19:00:00     ARCAOS-DEV::en:US:2:::@@Realtek RTL8811AU/8821AU (mixed 16/32) USB WiFi driver for OS/2 and ArcaOS'
+segment class 'DATA16' shared
+segment class 'DATA'   shared
+segment class 'CONST'  shared
+segment class 'BSS'    shared
+
+import DOS32FLATDS             DOSCALLS.370
+import DOSOPEN                 DOSCALLS.70
+import DOSCLOSE                DOSCALLS.59
+import DOSREAD                 DOSCALLS.137
+import DOSWRITE                DOSCALLS.138
+import DOSDEVIOCTL             DOSCALLS.53
+
+import KernBlock               KEE.30
+import KernWakeup              KEE.31
+import KernThunkStackTo16      KEE.40
+import KernThunkStackTo32      KEE.41
+import KernSerialize16BitDD    KEE.42
+import KernUnserialize16BitDD  KEE.43
+import KernArmHook             KEE.44
+import KernAllocateContextHook KEE.45
+import KernCopyIn              KEE.50
+import KernCopyOut             KEE.51
+import KernVMAlloc             KEE.60
+import KernVMFree              KEE.61
+import KernVMLock              KEE.62
+import KernVMUnlock            KEE.63
+import KernLinToPageList       KEE.64
+import KernSelToFlat           KEE.66
+import _KernSISData            KEE.90
+
+file obj/startup16.obj
+file obj/ndis16.obj
+file obj/rt32.obj
+file obj/mem.obj
+file obj/strat.obj
+file obj/usb.obj
+file obj/ndis.obj
+file obj/genmac.obj
+file obj/dhcp.obj
+file obj/dbg.obj
+file obj/rtl_rx.obj
+file obj/rtw_reg.obj
+file obj/rtl8821_hal.obj
+file obj/rtl8821_phy.obj
+file obj/rtl8821_efuse.obj
+file obj/rtl8821_tx.obj
+file obj/rtl8821_tbl.obj
+file obj/end16.obj

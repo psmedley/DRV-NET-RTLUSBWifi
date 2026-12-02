@@ -1,29 +1,63 @@
 # SPDX-License-Identifier: GPL-2.0-only
-format os2 dll
+# wlink directives for RTL88EU.OS2 (mixed 16/32-bit OS/2 LX Physical Device Driver).
+# Modeled on iwlwifi (exp/mixed-16-32), uniaud32, and MultiMac:
+#   Object 1: DATA16 (device headers RTLHLP$ -> WRND32$ at offset 0, NDIS 2.0.1 tables, USB16 pool)
+#   Object 2: CODE16 (16-bit stubs, Ring-3 INIT helper, USB IDC & NDIS thunks, DevHlp trampoline)
+#   Object 3: CGROUP (32-bit flat code, KernVMLock'd)
+#   Object 4: DGROUP (32-bit flat data/BSS, KernVMLock'd)
+# startup16.obj MUST be first, end16.obj MUST be last.
+system os2v2 physdevice
 name RTL88EU.OS2
-option quiet,map=RTL88EU.map,verbose,caseexact,eliminate,nodefaultlibs
-option description '@#RTL88EU-OS2:0.1.5a1#@##1## 22 Nov 2026 12:00:00     ARCAOS-DEV::en:US:2:::@@Realtek RTL8188EU USB WiFi driver for OS/2 and ArcaOS (GenMAC + NDIS)'
-segment class 'CODE' iopl
-import DOSOPEN DOSCALLS.70
-import DOSCLOSE DOSCALLS.59
-import DOSREAD DOSCALLS.137
-import DOSDEVIOCTL DOSCALLS.53
-file rt_hdr.obj
-file rt_lib.obj
-file rt_ndisx.obj
-file rt_strat.obj
-file rt_usb.obj
-file rt_ndis.obj
-file fwdl.obj
-file fwimg.obj
-file rtl_init.obj
-file rtl_mac.obj
-file rtl_bb.obj
-file rtl_rf.obj
-file rtl_iqk.obj
-file rtl_nic.obj
-file rtl_dhcp.obj
-file rtl_dbg.obj
-file rtl_rx.obj
-file rtw_reg.obj
-file rt_end.obj
+option quiet,map=RTL88EU.map,verbose,caseexact,int,tog,dosseg,eliminate,nodefaultlibs,alignment=16
+option modname='RTL88EU'
+option description '@#RTL88EU-OS2:0.1.5a1#@##1## 02 Dec 2026 19:00:00     ARCAOS-DEV::en:US:2:::@@Realtek RTL8188EU (mixed 16/32) USB WiFi driver for OS/2 and ArcaOS'
+segment class 'DATA16' shared
+segment class 'DATA'   shared
+segment class 'CONST'  shared
+segment class 'BSS'    shared
+
+import DOS32FLATDS             DOSCALLS.370
+import DOSOPEN                 DOSCALLS.70
+import DOSCLOSE                DOSCALLS.59
+import DOSREAD                 DOSCALLS.137
+import DOSWRITE                DOSCALLS.138
+import DOSDEVIOCTL             DOSCALLS.53
+
+import KernBlock               KEE.30
+import KernWakeup              KEE.31
+import KernThunkStackTo16      KEE.40
+import KernThunkStackTo32      KEE.41
+import KernSerialize16BitDD    KEE.42
+import KernUnserialize16BitDD  KEE.43
+import KernArmHook             KEE.44
+import KernAllocateContextHook KEE.45
+import KernCopyIn              KEE.50
+import KernCopyOut             KEE.51
+import KernVMAlloc             KEE.60
+import KernVMFree              KEE.61
+import KernVMLock              KEE.62
+import KernVMUnlock            KEE.63
+import KernLinToPageList       KEE.64
+import KernSelToFlat           KEE.66
+import _KernSISData            KEE.90
+
+file obj/startup16.obj
+file obj/ndis16.obj
+file obj/rt32.obj
+file obj/mem.obj
+file obj/strat.obj
+file obj/usb.obj
+file obj/ndis.obj
+file obj/genmac.obj
+file obj/dhcp.obj
+file obj/dbg.obj
+file obj/rtl_rx.obj
+file obj/rtw_reg.obj
+file obj/rtl_init.obj
+file obj/fwdl.obj
+file obj/fwimg.obj
+file obj/rtl_mac.obj
+file obj/rtl_bb.obj
+file obj/rtl_rf.obj
+file obj/rtl_iqk.obj
+file obj/end16.obj

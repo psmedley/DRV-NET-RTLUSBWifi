@@ -1,116 +1,81 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# RTL8821AU: Open Watcom WMAKE on OS/2 / ArcaOS (contributed by Andy Willis).
-#
-# Build:          wmake -f rtl8821au.mak
-# Full rebuild:   wmake -a -f rtl8821au.mak
-# Compile only:   wmake -f rtl8821au.mak rt_usb.obj
-# Force relink:   wmake -f rtl8821au.mak link
-# Clean:          wmake -f rtl8821au.mak clean
-#
-# Run from the directory containing the sources and rtl88eu.lnk.
-# rtl88eu.lnk controls segment attributes and actual link order:
-# rt_hdr.obj must be FIRST and rt_end.obj must be LAST.
-# Its output must be RTL8821AU.OS2 in this directory.
+# Open Watcom wmake makefile for mixed 16/32-bit RTL8821AU.OS2
+# Run in rtl8821au\src:  wmake -f rtl8821au.mak
 
-!ifdef %WATCOM
-WATCOMDIR = $(%WATCOM)
-!else
-WATCOMDIR = C:\WATCOM
-!endif
+COMMON = ..\..\common\os2
+CFLAGS = -bt=os2v2 -5r -omlinear -s -wx -ze -zl -zq -zdp -zff -zgf -mf -zp1 -j -nt=CODE32 -i=$(COMMON) -i=os2 -i=wlan -i=rtl
+AFLAGS = -5p -bt=os2 -zq -dCHIP_8821AU -i=$(COMMON)
 
-CC = wcc
-AS = nasm
-LD = wlink
+HDRS = $(COMMON)\kee.h $(COMMON)\os2dd.h $(COMMON)\ndis.h $(COMMON)\usb16.h os2\rt_usb.h rtl\rtl8821_tbl.h
 
-CFLAGS = -bt=os2 -2 -obilmr -s -ze -zl -zq -zff -zgf -ms -wx -zp1 -zu -j
-AFLAGS = -f obj
+OBJS = obj\startup16.obj obj\ndis16.obj obj\rt32.obj obj\mem.obj &
+       obj\strat.obj obj\usb.obj obj\ndis.obj obj\genmac.obj obj\dhcp.obj obj\dbg.obj &
+       obj\rtl_rx.obj obj\rtw_reg.obj obj\rtl8821_hal.obj obj\rtl8821_phy.obj &
+       obj\rtl8821_efuse.obj obj\rtl8821_tx.obj obj\rtl8821_tbl.obj obj\end16.obj
 
-TARGET = RTL8821AU.OS2
-LNKFILE = rtl88eu.lnk
-LOG = build.log
+all: RTL8821AU.OS2 .SYMBOLIC
 
-HEADERS = rt_ndis.h rt_os2dd.h rt_usb.h rtl8821_tbl.h
+RTL8821AU.OS2: obj $(OBJS) rtl8821au.lnk
+	wlink @rtl8821au.lnk
 
-COBJS = rt_strat.obj &
-        rt_usb.obj &
-        rt_ndis.obj &
-        rtl_nic.obj &
-        rtl_dhcp.obj &
-        rtl_dbg.obj &
-        rtl_rx.obj &
-        rtw_reg.obj &
-        rtl8821_hal.obj &
-        rtl8821_phy.obj &
-        rtl8821_tbl.obj &
-        rtl8821_efuse.obj &
-        rtl8821_tx.obj
+obj:
+	@if not exist obj mkdir obj
 
-AOBJS = rt_hdr.obj rt_lib.obj rt_ndisx.obj rt_end.obj
+obj\startup16.obj: $(COMMON)\startup16.asm $(COMMON)\segments.inc
+	wasm $(AFLAGS) -fo=$@ $[@
 
-# Dependency order does not replace the order in rtl88eu.lnk.
-OBJS = rt_hdr.obj $(COBJS) rt_lib.obj rt_ndisx.obj rt_end.obj
+obj\ndis16.obj: $(COMMON)\ndis16.asm $(COMMON)\segments.inc
+	wasm $(AFLAGS) -fo=$@ $[@
 
-all: $(TARGET) .SYMBOLIC
-	@%null
+obj\rt32.obj: $(COMMON)\rt32.asm $(COMMON)\segments.inc
+	wasm $(AFLAGS) -fo=$@ $[@
 
-# Remove incomplete targets after failed commands.
-.ERASE
+obj\end16.obj: $(COMMON)\end16.asm $(COMMON)\segments.inc
+	wasm $(AFLAGS) -fo=$@ $[@
 
-.BEFORE
-	@set WATCOM=$(WATCOMDIR)
-	@set PATH=$(WATCOMDIR)\binp;C:\usr\bin;$(%PATH)
-	@set INCLUDE=
-	@echo make start > $(LOG)
+obj\mem.obj: $(COMMON)\mem.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
 
-.AFTER
-	@echo make completed >> $(LOG)
-	@type $(LOG)
+obj\strat.obj: os2\strat.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
 
-.ERROR
-	@echo make FAILED >> $(LOG)
-	@type $(LOG)
+obj\usb.obj: os2\usb.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
 
-$(TARGET): $(OBJS) $(LNKFILE) rtl8821au.mak
-	@echo $(LD) @$(LNKFILE) >> $(LOG)
-	$(LD) @$(LNKFILE) >> $(LOG) 2>&1
+obj\ndis.obj: os2\ndis.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
 
-# Update objects, then link even if the driver is already current.
-link: $(OBJS) $(LNKFILE) rtl8821au.mak .SYMBOLIC
-	@echo $(LD) @$(LNKFILE) >> $(LOG)
-	$(LD) @$(LNKFILE) >> $(LOG) 2>&1
+obj\genmac.obj: os2\genmac.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
 
-# Conservative dependencies: every object depends on every header.
-# Add any assembler include files to the relevant prerequisites.
-$(COBJS) $(AOBJS): $(HEADERS) rtl8821au.mak
+obj\dhcp.obj: os2\dhcp.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
 
-.EXTENSIONS:
-.EXTENSIONS: .obj .c .asm
+obj\dbg.obj: os2\dbg.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
 
-.c.obj:
-	@echo $(CC) $(CFLAGS) -fo=$^@ $^*.c >> $(LOG)
-	$(CC) $(CFLAGS) -fo=$^@ $^*.c >> $(LOG) 2>&1
+obj\rtl_rx.obj: wlan\rtl_rx.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
 
-.asm.obj:
-	@echo $(AS) $(AFLAGS) $^*.asm -o $^@ >> $(LOG)
-	$(AS) $(AFLAGS) $^*.asm -o $^@ >> $(LOG) 2>&1
+obj\rtw_reg.obj: rtl\rtw_reg.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
 
-# Delete only named build outputs; retain build.log.
+obj\rtl8821_hal.obj: rtl\rtl8821_hal.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
+
+obj\rtl8821_phy.obj: rtl\rtl8821_phy.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
+
+obj\rtl8821_efuse.obj: rtl\rtl8821_efuse.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
+
+obj\rtl8821_tx.obj: rtl\rtl8821_tx.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
+
+obj\rtl8821_tbl.obj: rtl\rtl8821_tbl.c $(HDRS)
+	wcc386 $(CFLAGS) -fo=$@ $[@
+
 clean: .SYMBOLIC
-	@if exist rt_strat.obj del rt_strat.obj
-	@if exist rt_usb.obj del rt_usb.obj
-	@if exist rt_ndis.obj del rt_ndis.obj
-	@if exist rtl_nic.obj del rtl_nic.obj
-	@if exist rtl_dhcp.obj del rtl_dhcp.obj
-	@if exist rtl_dbg.obj del rtl_dbg.obj
-	@if exist rtl_rx.obj del rtl_rx.obj
-	@if exist rtw_reg.obj del rtw_reg.obj
-	@if exist rtl8821_hal.obj del rtl8821_hal.obj
-	@if exist rtl8821_phy.obj del rtl8821_phy.obj
-	@if exist rtl8821_tbl.obj del rtl8821_tbl.obj
-	@if exist rtl8821_efuse.obj del rtl8821_efuse.obj
-	@if exist rtl8821_tx.obj del rtl8821_tx.obj
-	@if exist rt_hdr.obj del rt_hdr.obj
-	@if exist rt_lib.obj del rt_lib.obj
-	@if exist rt_ndisx.obj del rt_ndisx.obj
-	@if exist rt_end.obj del rt_end.obj
-	@if exist $(TARGET) del $(TARGET)
+	@if exist obj\*.obj del /n obj\*.obj
+	@if exist RTL8821AU.OS2 del /n RTL8821AU.OS2
+	@if exist RTL8821AU.map del /n RTL8821AU.map
