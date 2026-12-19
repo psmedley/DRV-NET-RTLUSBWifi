@@ -849,7 +849,7 @@ static void note_frame(UCHAR *f, USHORT len, signed char rssi)
    char   ssid[33];
 
    g_nfrm++;
-   if ((f[0] & 0x0C) == 0x04) {                     /* control frame (only passed on while a join is running) */
+   if ((f[0] & 0x0C) == 0x04) {                     /* control frame (once joined only PS-Poll and Block Ack Request, R21_CTLMAP_LINKED) */
       g_dg_ctl++;
       if ((f[0] & 0xF0) == 0x80)                    /* Block Ack Request */
          ro_bar(f, len);

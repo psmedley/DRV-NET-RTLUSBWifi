@@ -508,19 +508,23 @@ extern USHORT g_ba_req, g_ba_tx, g_ba_fail, g_ba_fast, g_ba_ms, g_amsdu_n, g_ams
  * hands up costs a whole USB transfer round trip. Frames the driver does not need should stay in the chip. (Measured:
  * about a third fewer transfers per downloaded frame, but no change in download speed, about 2.5 MB/s, so the transfer
  * count is not what limits it.)
- *   R21_CTLMAP_LINKED  control-frame subtypes passed up once joined (REG_RXFLTMAP1, bit n = subtype n). 0x0400 =
- *                      PS-Poll only, as Realtek's driver sets it; 0xFFFF (the old value) also passes the access point's
- *                      ACK of every frame we send, one extra USB transfer per transmitted frame.
+ *   R21_CTLMAP_LINKED  control-frame subtypes passed up once joined (REG_RXFLTMAP1, bit n = subtype n). 0x0500 =
+ *                      PS-Poll (bit 10) and Block Ack Request (bit 8); 0xFFFF (the old value) also passes the access
+ *                      point's ACK of every frame we send, one extra USB transfer per transmitted frame. The Block Ack
+ *                      Request has to stay: with a Block Ack agreement the access point sends one when it gives up on a
+ *                      frame, and the reorder buffer (rtl_rx.c, ro_bar) moves its window on at once instead of waiting
+ *                      for the next frame or the R21_RO_MS timeout. 0x0400 (PS-Poll only, as Realtek's driver sets it
+ *                      without Block Ack) hid it.
  *   R21_RPT_MASK       a TX report for every (mask + 1)th data frame: 3 = every 4th (old), 15 = every 16th. The reports
  *                      only feed the XR* read-out counters. */
-#define R21_CTLMAP_LINKED  0x0400
+#define R21_CTLMAP_LINKED  0x0500
 #define R21_RPT_MASK       15
 
 /* Version and build tag. DRV_BUILD names the change set a test build was made from (set it per branch / pull request), so
  * a boot message, BLDLEVEL (rtl88eu.lnk, kept in step by hand) or a read-out file shows which driver produced it. The
  * read-out's BUILD= line adds the compile date and time. */
 #define DRV_VERSION   "0.1.5a2"
-#define DRV_BUILD     "release"
+#define DRV_BUILD     "ctlbar"
 
 /* The resident-end markers (rt_code_end / rt_data_end) are in rt_end.asm, linked last. */
 

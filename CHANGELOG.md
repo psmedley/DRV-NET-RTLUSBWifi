@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### RTL8821AU
+* Once joined, the control-frame filter (`R21_CTLMAP_LINKED`) passes Block Ack Requests as well as PS-Poll (0x0500,
+  was 0x0400). With a Block Ack agreement the access point sends a Block Ack Request when it gives up on a frame, and
+  the reorder buffer uses it to move its window on at once; the 0x0400 filter, written before Block Ack was accepted,
+  hid it, so a held run could wait for the next frame or the 100 ms timeout instead. The access point's ACKs of our
+  frames still stay in the chip.
+
 ## 0.1.5a2 (2026-12-16)
 
 Merges four more of Paul Smedley's changes (psmedley/DRV-NET-RTLUSBWifi): HT40 receive on 5 GHz, TransmitChain without the slot wait, fewer USB receive transfers once joined, and a read-out of the access point's channel widths. They are RTL8821AU only; the RTL88EU driver is unchanged apart from the version number. Not merged: his USB receive aggregation (#11) and the test builds on his other branches.
